@@ -1,9 +1,7 @@
 //! Problem 6b: Multi-head attention with KV caching.
 
-#[allow(unused_imports)]
 use candle_core::{bail, DType, Device, Result, Tensor};
 
-#[allow(unused_imports)]
 use crate::{self_attention, Linear};
 
 /// Multi-head self-attention with a pre-allocated KV cache for fast autoregressive decoding.
@@ -78,7 +76,6 @@ impl MultiHeadAttentionKVCache {
     ///
     /// # Output
     /// Output tensor of shape `[batch, seq_len, dim]`.
-    #[allow(unused_variables)]
     pub fn forward(
         &mut self,
         x: &Tensor,
@@ -99,28 +96,35 @@ impl MultiHeadAttentionKVCache {
         }
         let head_dim = self.dim / self.n_heads;
         let new_dims = &[batch, seq_len, self.n_heads, head_dim];
-        if use_kv_cache {
+        let (k, v) = if use_kv_cache {
             if batch != 1 {
                 bail!("bad batch");
             }
-            // k_cache: Tensor::zeros((1, max_cache_size, dim), DType::F32, device)?,
-            // k: [1, seq_len, dim]
             let k = self.wk.forward(x)?;
             let v = self.wv.forward(x)?;
             let target = &[0..1, seq_pos..seq_pos + seq_len, 0..dim];
             self.k_cache = self.k_cache.slice_assign(target, &k)?;
             self.v_cache = self.v_cache.slice_assign(target, &v)?;
-            let sa = {
-                let q = self.wq.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
-                let k = self.k_cache.narrow(1, 0, seq_pos + seq_len)?;
-                let v = self.v_cache.narrow(1, 0, seq_pos + seq_len)?;
-                self_attention(&q, &k, &v, mask)?
-            };
-        }
+            let kv_seq_len = seq_len + seq_pos;
+            let new_kv_dims = &[batch, kv_seq_len, self.n_heads, head_dim];
+            (
+                self.k_cache
+                    .narrow(1, 0, kv_seq_len)?
+                    .reshape(new_kv_dims)?
+                    .transpose(1, 2)?,
+                self.v_cache
+                    .narrow(1, 0, kv_seq_len)?
+                    .reshape(new_kv_dims)?
+                    .transpose(1, 2)?,
+            )
+        } else {
+            (
+                self.wk.forward(x)?.reshape(new_dims)?.transpose(1, 2)?,
+                self.wv.forward(x)?.reshape(new_dims)?.transpose(1, 2)?,
+            )
+        };
         let sa = {
             let q = self.wq.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
-            let k = self.wk.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
-            let v = self.wv.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
             self_attention(&q, &k, &v, mask)?
         };
         self.wp.forward(
@@ -128,6 +132,58 @@ impl MultiHeadAttentionKVCache {
                 .contiguous()?
                 .reshape(&[batch, seq_len, dim])?,
         )
+        // if use_kv_cache {
+        //     if batch != 1 {
+        //         bail!("bad batch");
+        //     }
+        //     // k_cache: Tensor::zeros((1, max_cache_size, dim), DType::F32, device)?,
+        //     // k: [1, seq_len, dim]
+        //     let k: Tensor = self.wk.forward(x)?;
+        //     let v: Tensor = self.wv.forward(x)?;
+        //     let target = &[0..1, seq_pos..seq_pos + seq_len, 0..dim];
+        //     self.k_cache = self.k_cache.slice_assign(target, &k)?;
+        //     self.v_cache = self.v_cache.slice_assign(target, &v)?;
+        //     let sa = {
+        //         // wq.forward(x): [batch, seq_len, dim]
+        //         // ...reshape(): [batch, seq_len, n_heads, head_dim]
+        //         // ...transpose(): [batch, n_heads, seq_len, head_dim]
+        //         // == q
+        //         let q = self.wq.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
+        // k_cache: [batch, max_cache_size, dim]
+        // .narrow: [batch, seq_pos+seq_len?/seq_len? dim]
+        // .reshape(new_dims): [batch, seq_len, n_heads, head_dim]
+        // .transpose: [batch, n_heads, seq_len, head_dim]
+        // let new_kv_dims = &[batch, seq_len + seq_pos, self.n_heads, head_dim];
+        // let k = self
+        //     .k_cache
+        //     .narrow(1, 0, seq_pos + seq_len)?
+        //     .reshape(new_kv_dims)?
+        //     .transpose(1, 2)?;
+        // let v = self
+        //     .v_cache
+        //     .narrow(1, 0, seq_pos + seq_len)?
+        //     .reshape(new_kv_dims)?
+        //     .transpose(1, 2)?;
+        // self_attention(&q, &k, &v, mask)?
+        // };
+        // self.wp.forward(
+        // &sa.transpose(1, 2)?
+        //     .contiguous()?
+        //     .reshape(&[batch, seq_len, dim])?,
+        // )
+        // } else {
+        // let sa = {
+        // let q = self.wq.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
+        // let k = self.wk.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
+        // let v = self.wv.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
+        // self_attention(&q, &k, &v, mask)?
+        // };
+        // self.wp.forward(
+        // &sa.transpose(1, 2)?
+        //     .contiguous()?
+        //     .reshape(&[batch, seq_len, dim])?,
+        // )
+        // }
         // END YOUR CODE
     }
 }

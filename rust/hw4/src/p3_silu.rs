@@ -1,6 +1,6 @@
 //! Problem 3: SiLU (Sigmoid Linear Unit) activation function.
 
-use candle_core::{DType, Result, Tensor};
+use candle_core::{Result, Tensor};
 
 /// Compute the SiLU (Sigmoid Linear Unit) activation function element-wise:
 ///
