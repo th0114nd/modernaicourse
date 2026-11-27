@@ -27,8 +27,8 @@ fn main() -> Result<()> {
     let temp: f64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0.7);
     let max_tokens: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(200);
 
-    // let device = Device::new_metal(0)?;
-    let device = Device::Cpu;
+    let device = Device::new_metal(0)?;
+    // let device = Device::Cpu;
     eprintln!(
         "Loading Llama-3.2-1B-Instruct-Simplified (this may download ~4.9 GB on first run)..."
     );

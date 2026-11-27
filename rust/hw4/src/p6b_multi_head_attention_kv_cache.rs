@@ -112,8 +112,8 @@ impl MultiHeadAttentionKVCache {
                 let kv_seq_len = seq_len + seq_pos;
                 let target = &[0..1, seq_pos..kv_seq_len, 0..dim];
                 // Tensor::detach
-                self.k_cache = self.k_cache.slice_assign(target, &k)?;
-                self.v_cache = self.v_cache.slice_assign(target, &v)?;
+                self.k_cache = self.k_cache.slice_assign(target, &k)?.detach();
+                self.v_cache = self.v_cache.slice_assign(target, &v)?.detach();
                 k = self.k_cache.narrow(1, 0, kv_seq_len)?;
                 v = self.v_cache.narrow(1, 0, kv_seq_len)?;
             }
