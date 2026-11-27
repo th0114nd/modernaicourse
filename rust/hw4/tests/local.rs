@@ -10,12 +10,12 @@
 mod local {
     use std::collections::{HashMap, HashSet};
 
-    use candle_core::{D, DType, Device, Result, Tensor};
+    use candle_core::{DType, Device, Result, Tensor, D};
     use common::{assert_allclose, seeded_randn};
     use hw4::{
-        CausalLM, Embedding, GatedMLP, Linear, Llama3Simplified, LlamaConfig, MultiHeadAttention,
-        MultiHeadAttentionKVCache, RMSNorm, Tokenizer, TransformerBlock, generate,
-        generate_with_writer, load_pretrained_llama3, self_attention, silu,
+        generate, generate_with_writer, load_pretrained_llama3, self_attention, silu, CausalLM,
+        Embedding, GatedMLP, Linear, Llama3Simplified, LlamaConfig, MultiHeadAttention,
+        MultiHeadAttentionKVCache, RMSNorm, Tokenizer, TransformerBlock,
     };
 
     fn causal_mask(length: usize, device: &Device) -> Tensor {
@@ -46,7 +46,11 @@ mod local {
     /// Independent reference scaled dot-product attention (in f64 via CPU slices or Candle ops).
     fn ref_sdpa(q: &Tensor, k: &Tensor, v: &Tensor, mask: Option<&Tensor>) -> Tensor {
         let d = q.dim(D::Minus1).unwrap() as f64;
-        let k_t = k.transpose(D::Minus2, D::Minus1).unwrap().contiguous().unwrap();
+        let k_t = k
+            .transpose(D::Minus2, D::Minus1)
+            .unwrap()
+            .contiguous()
+            .unwrap();
         let mut scores = (q.contiguous().unwrap().matmul(&k_t).unwrap() / d.sqrt()).unwrap();
         if let Some(m) = mask {
             scores = scores.broadcast_add(m).unwrap();
@@ -154,7 +158,12 @@ mod local {
     }
 
     impl CausalLM for ToyModel {
-        fn forward(&mut self, tokens: &Tensor, seq_pos: usize, use_kv_cache: bool) -> Result<Tensor> {
+        fn forward(
+            &mut self,
+            tokens: &Tensor,
+            seq_pos: usize,
+            use_kv_cache: bool,
+        ) -> Result<Tensor> {
             let token_rows = tokens.to_vec2::<u32>()?;
             let seq_len = tokens.dim(1)?;
             self.calls.push((token_rows, seq_pos, use_kv_cache));
@@ -368,8 +377,18 @@ mod local {
 
         let k_expected = attn.wk.forward(&x).unwrap();
         let v_expected = attn.wv.forward(&x).unwrap();
-        assert_allclose(&attn.k_cache.narrow(1, 0, 5).unwrap(), &k_expected, 1e-5, 1e-5);
-        assert_allclose(&attn.v_cache.narrow(1, 0, 5).unwrap(), &v_expected, 1e-5, 1e-5);
+        assert_allclose(
+            &attn.k_cache.narrow(1, 0, 5).unwrap(),
+            &k_expected,
+            1e-5,
+            1e-5,
+        );
+        assert_allclose(
+            &attn.v_cache.narrow(1, 0, 5).unwrap(),
+            &v_expected,
+            1e-5,
+            1e-5,
+        );
     }
 
     #[test]
@@ -451,7 +470,12 @@ mod local {
             &device,
         )
         .unwrap();
-        assert_allclose(&block.forward(&x, None, 0, false).unwrap(), &expected1, 1e-5, 1e-5);
+        assert_allclose(
+            &block.forward(&x, None, 0, false).unwrap(),
+            &expected1,
+            1e-5,
+            1e-5,
+        );
 
         // Case 2: identity attention with causal mask, zero MLP
         let mut block = TransformerBlock::new(2, 1, 3, 4, &device).unwrap();
@@ -466,8 +490,7 @@ mod local {
         zero_linear(&block.mlp.w3);
 
         let mask = causal_mask(2, &device);
-        let expected2 =
-            Tensor::new(&[[[2.0_f32, 2.0], [2.0, -1.6088594]]], &device).unwrap();
+        let expected2 = Tensor::new(&[[[2.0_f32, 2.0], [2.0, -1.6088594]]], &device).unwrap();
         assert_allclose(
             &block.forward(&x, Some(&mask), 0, false).unwrap(),
             &expected2,
@@ -579,16 +602,28 @@ mod local {
         };
         ckpt.insert("tok_embeddings.weight".to_string(), next(&[vocab, dim]));
         ckpt.insert("pos_embeddings.weight".to_string(), next(&[max_seq, dim]));
-        ckpt.insert("norm.weight".to_string(), Tensor::ones((dim,), DType::F32, &device).unwrap());
+        ckpt.insert(
+            "norm.weight".to_string(),
+            Tensor::ones((dim,), DType::F32, &device).unwrap(),
+        );
         ckpt.insert("output.weight".to_string(), next(&[vocab, dim]));
         for i in 0..n_layers {
             ckpt.insert(format!("layers.{i}.attention.wq.weight"), next(&[dim, dim]));
             ckpt.insert(format!("layers.{i}.attention.wk.weight"), next(&[dim, dim]));
             ckpt.insert(format!("layers.{i}.attention.wv.weight"), next(&[dim, dim]));
             ckpt.insert(format!("layers.{i}.attention.wo.weight"), next(&[dim, dim]));
-            ckpt.insert(format!("layers.{i}.feed_forward.w1.weight"), next(&[ffn, dim]));
-            ckpt.insert(format!("layers.{i}.feed_forward.w2.weight"), next(&[dim, ffn]));
-            ckpt.insert(format!("layers.{i}.feed_forward.w3.weight"), next(&[ffn, dim]));
+            ckpt.insert(
+                format!("layers.{i}.feed_forward.w1.weight"),
+                next(&[ffn, dim]),
+            );
+            ckpt.insert(
+                format!("layers.{i}.feed_forward.w2.weight"),
+                next(&[dim, ffn]),
+            );
+            ckpt.insert(
+                format!("layers.{i}.feed_forward.w3.weight"),
+                next(&[ffn, dim]),
+            );
             ckpt.insert(
                 format!("layers.{i}.attention_norm.weight"),
                 Tensor::ones((dim,), DType::F32, &device).unwrap(),
@@ -605,20 +640,23 @@ mod local {
 
         let tokens = Tensor::new(&[[0_u32, 1, 2, 3]], &device).unwrap();
         let full = model.forward(&tokens, 0, false).unwrap();
-        let prefix = model.forward(&tokens.narrow(1, 0, 3).unwrap(), 0, true).unwrap();
-        let tail = model.forward(&tokens.narrow(1, 3, 1).unwrap(), 3, true).unwrap();
+        let prefix = model
+            .forward(&tokens.narrow(1, 0, 3).unwrap(), 0, true)
+            .unwrap();
+        let tail = model
+            .forward(&tokens.narrow(1, 3, 1).unwrap(), 3, true)
+            .unwrap();
 
         assert_eq!(full.dims(), &[1, 4, vocab]);
         assert_eq!(prefix.dims(), &[1, 3, vocab]);
         assert_eq!(tail.dims(), &[1, 1, vocab]);
-        assert!(
-            full.flatten_all()
-                .unwrap()
-                .to_vec1::<f32>()
-                .unwrap()
-                .iter()
-                .all(|v| v.is_finite())
-        );
+        assert!(full
+            .flatten_all()
+            .unwrap()
+            .to_vec1::<f32>()
+            .unwrap()
+            .iter()
+            .all(|v| v.is_finite()));
         assert_allclose(&full.narrow(1, 0, 3).unwrap(), &prefix, 1e-4, 1e-4);
         assert_allclose(&full.narrow(1, 3, 1).unwrap(), &tail, 1e-4, 1e-4);
     }
@@ -626,14 +664,18 @@ mod local {
     #[test]
     #[ignore = "downloads ~4.9 GB Llama-3.2-1B-Instruct-Simplified checkpoint from HuggingFace"]
     fn test_eval_llama3_pretrained() {
-        let device = Device::Cpu;
+        let device = Device::new_metal(0).expect("no new metal");
         let (mut model, _files) = load_pretrained_llama3(&device).unwrap();
         assert!(!model.layers.is_empty());
 
         let tokens = Tensor::new(&[[0_u32, 1, 2, 3]], &device).unwrap();
         let full = model.forward(&tokens, 0, false).unwrap();
-        let prefix = model.forward(&tokens.narrow(1, 0, 3).unwrap(), 0, true).unwrap();
-        let tail = model.forward(&tokens.narrow(1, 3, 1).unwrap(), 3, true).unwrap();
+        let prefix = model
+            .forward(&tokens.narrow(1, 0, 3).unwrap(), 0, true)
+            .unwrap();
+        let tail = model
+            .forward(&tokens.narrow(1, 3, 1).unwrap(), 3, true)
+            .unwrap();
 
         assert_eq!(full.dim(0).unwrap(), 1);
         assert_eq!(full.dim(1).unwrap(), 4);
@@ -645,12 +687,21 @@ mod local {
 
     #[test]
     fn test_generate() {
+        let device = Device::Cpu;
         let mut model = ToyModel::new(vec![3, 4], 6);
         let tokenizer = ToyTokenizer::new(&[4]);
         let mut out = Vec::new();
 
-        let generated =
-            generate_with_writer(&mut model, &[1, 2], &tokenizer, 0.7, 5, Some(&mut out)).unwrap();
+        let generated = generate_with_writer(
+            &mut model,
+            &[1, 2],
+            &tokenizer,
+            0.7,
+            5,
+            Some(&mut out),
+            &device,
+        )
+        .unwrap();
 
         assert_eq!(generated, vec![3, 4]);
         assert_eq!(String::from_utf8(out).unwrap(), "A!");
@@ -660,7 +711,8 @@ mod local {
 
         // Also check the silent convenience wrapper `generate(..., verbose = false)`.
         let mut model2 = ToyModel::new(vec![3, 4], 6);
-        let generated2 = generate(&mut model2, &[1, 2], &tokenizer, 0.7, 5, false).unwrap();
+        let generated2 =
+            generate(&mut model2, &[1, 2], &tokenizer, 0.7, 5, false, &device).unwrap();
         assert_eq!(generated2, vec![3, 4]);
     }
 }

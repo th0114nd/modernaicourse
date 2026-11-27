@@ -25,7 +25,6 @@ impl Linear {
     /// - `in_dim`: input feature dimension
     /// - `out_dim`: output feature dimension
     /// - `device`: Candle device on which to allocate `weight`
-    #[allow(unused_variables)]
     pub fn new(in_dim: usize, out_dim: usize, device: &Device) -> Result<Self> {
         // BEGIN YOUR CODE
         if in_dim == 0 || out_dim == 0 {
@@ -44,7 +43,6 @@ impl Linear {
     ///
     /// # Output
     /// Output tensor of shape `[..., out_dim]`.
-    #[allow(unused_variables)]
     pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
         // BEGIN YOUR CODE
         x.broadcast_matmul(&self.weight.t()?)

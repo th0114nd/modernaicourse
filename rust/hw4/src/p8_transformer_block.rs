@@ -1,9 +1,7 @@
 //! Problem 8: Pre-norm Transformer block.
 
-#[allow(unused_imports)]
 use candle_core::{Device, Result, Tensor};
 
-#[allow(unused_imports)]
 use crate::{GatedMLP, MultiHeadAttentionKVCache, RMSNorm};
 
 /// A single pre-norm Transformer block with residual connections:
@@ -29,7 +27,6 @@ impl TransformerBlock {
     /// - `ffn_dim`: feed-forward hidden dimension
     /// - `max_cache_size`: maximum sequence length for the attention KV cache
     /// - `device`: Candle device on which to allocate weights and caches
-    #[allow(unused_variables)]
     pub fn new(
         dim: usize,
         n_heads: usize,
@@ -38,7 +35,13 @@ impl TransformerBlock {
         device: &Device,
     ) -> Result<Self> {
         // BEGIN YOUR CODE
-        todo!()
+        let eps = 1e-5;
+        Ok(Self {
+            attn: MultiHeadAttentionKVCache::new(dim, n_heads, max_cache_size, device)?,
+            norm1: RMSNorm::new(dim, eps, device)?,
+            norm2: RMSNorm::new(dim, eps, device)?,
+            mlp: GatedMLP::new(dim, ffn_dim, device)?,
+        })
         // END YOUR CODE
     }
 
@@ -52,7 +55,6 @@ impl TransformerBlock {
     ///
     /// # Output
     /// Output tensor of shape `[batch, seq_len, dim]`.
-    #[allow(unused_variables)]
     pub fn forward(
         &mut self,
         x: &Tensor,
@@ -60,8 +62,10 @@ impl TransformerBlock {
         seq_pos: usize,
         use_kv_cache: bool,
     ) -> Result<Tensor> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        let attn_out = self
+            .attn
+            .forward(&self.norm1.forward(x)?, mask, seq_pos, use_kv_cache)?;
+        let z = (attn_out + x)?;
+        self.mlp.forward(&self.norm2.forward(&z)?)? + z
     }
 }

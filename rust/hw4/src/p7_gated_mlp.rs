@@ -1,10 +1,8 @@
 //! Problem 7: Gated MLP (SwiGLU feed-forward network as used in Llama).
 
-#[allow(unused_imports)]
-use candle_core::{Device, Result, Tensor};
+use candle_core::{bail, Device, Result, Tensor};
 
-#[allow(unused_imports)]
-use crate::{Linear, silu};
+use crate::{silu, Linear};
 
 /// Llama-style Gated MLP (SwiGLU):
 ///
@@ -29,10 +27,16 @@ impl GatedMLP {
     /// - `dim`: model dimension
     /// - `ffn_dim`: feed-forward hidden dimension
     /// - `device`: Candle device on which to allocate weights
-    #[allow(unused_variables)]
     pub fn new(dim: usize, ffn_dim: usize, device: &Device) -> Result<Self> {
         // BEGIN YOUR CODE
-        todo!()
+        if dim == 0 || ffn_dim == 0 {
+            bail!("degen dims");
+        }
+        Ok(Self {
+            w1: Linear::new(dim, ffn_dim, device)?,
+            w2: Linear::new(ffn_dim, dim, device)?,
+            w3: Linear::new(dim, ffn_dim, device)?,
+        })
         // END YOUR CODE
     }
 
@@ -43,10 +47,12 @@ impl GatedMLP {
     ///
     /// # Output
     /// Output tensor of shape `[..., dim]`.
-    #[allow(unused_variables)]
     pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
         // BEGIN YOUR CODE
-        todo!()
+        let mut z = self.w1.forward(x)?;
+        z = silu(&z)?;
+        z = (z * self.w3.forward(x)?)?;
+        self.w2.forward(&z)
         // END YOUR CODE
     }
 }
