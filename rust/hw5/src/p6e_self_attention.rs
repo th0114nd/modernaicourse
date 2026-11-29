@@ -1,7 +1,6 @@
 //! Problem 6e: Scaled dot-product self-attention.
 
-#[allow(unused_imports)]
-use candle_core::{D, Result, Tensor};
+use candle_core::{bail, Result, Tensor, D};
 
 /// Compute scaled dot-product attention with an optional additive mask:
 ///
@@ -15,14 +14,23 @@ use candle_core::{D, Result, Tensor};
 ///
 /// # Output
 /// Attention output tensor of shape `[..., query_len, d_v]`.
-#[allow(unused_variables)]
-pub fn self_attention(
-    q: &Tensor,
-    k: &Tensor,
-    v: &Tensor,
-    mask: Option<&Tensor>,
-) -> Result<Tensor> {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+pub fn self_attention(q: &Tensor, k: &Tensor, v: &Tensor, mask: Option<&Tensor>) -> Result<Tensor> {
+    let d = q.dim(D::Minus1)?;
+    if d == 0 {
+        bail!("degenerate dim");
+    }
+    let v = v.contiguous()?;
+    let k_t = k.t()?.contiguous()?;
+    let mut z = q
+        .affine((d as f64).sqrt().recip(), 0.0)?
+        .broadcast_matmul(&k_t)?;
+    if let Some(mask) = mask {
+        z = z.broadcast_add(mask)?;
+    }
+    // softmax: e^si / \sum e^si
+    let m = z.max_keepdim(D::Minus1)?;
+    z = z.broadcast_sub(&m)?;
+    let numer = z.exp()?;
+    let denom = numer.sum_keepdim(D::Minus1)?;
+    numer.broadcast_div(&denom)?.broadcast_matmul(&v)
 }

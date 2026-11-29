@@ -8,9 +8,6 @@ use candle_core::{Result, Tensor};
 /// $$\text{SiLU}(x) = \frac{x}{1 + e^{-x}}$$
 ///
 /// Implemented using primitive tensor ops (do not call `Tensor::silu`).
-#[allow(unused_variables)]
 pub fn silu(x: &Tensor) -> Result<Tensor> {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    x / (x.neg()?.exp()?.affine(1.0, 1.0)?)
 }

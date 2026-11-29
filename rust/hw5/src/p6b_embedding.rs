@@ -1,6 +1,5 @@
 //! Problem 6b: `Embedding` layer with standard normal random initialization.
 
-#[allow(unused_imports)]
 use candle_core::{Device, Result, Tensor, Var};
 
 /// Trainable token embedding lookup table mapping integer token IDs to dense vectors.
@@ -20,25 +19,27 @@ pub struct Embedding {
 
 impl Embedding {
     /// Initialize the `Embedding` table with $\mathcal{N}(0, 1)$ weights.
-    #[allow(unused_variables)]
     pub fn new(num_tokens: usize, dim: usize, device: &Device) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        Ok(Self {
+            weight: Var::randn(0.0_f32, 1.0_f32, (num_tokens, dim), device)?,
+        })
     }
 
     /// Look up embeddings for an arbitrary-rank `u32` token ID tensor `y`.
-    #[allow(unused_variables)]
     pub fn forward(&self, y: &Tensor) -> Result<Tensor> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        // y: [[t1, t2], [t3, t4]]
+        // weight: t_i => mbd_i
+        // expected output: [[m1, m2], [m3, m4]]
+        // dims(output) = [dims(y); dim]
+        let mut out_dims = y.dims().to_owned();
+        out_dims.push(self.weight.dims()[1]);
+        self.weight
+            .index_select(&y.flatten_all()?, 0)?
+            .reshape(out_dims)
     }
 
     /// Return all trainable parameters owned by this layer.
     pub fn parameters(&self) -> Vec<Var> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        vec![self.weight.clone()]
     }
 }

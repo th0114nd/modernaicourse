@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-#[allow(unused_imports)]
 use crate::{merge_pair, split_keep_whitespace};
 
 /// Encode `text` into a flat sequence of token IDs using learned BPE `merges` and `tokens`.
@@ -20,13 +19,26 @@ use crate::{merge_pair, split_keep_whitespace};
 ///
 /// # Output
 /// Flat `Vec<usize>` of encoded token IDs.
-#[allow(unused_variables)]
 pub fn bpe_encode(
     text: &str,
     merges: &[(String, String)],
     tokens: &HashMap<String, usize>,
 ) -> Vec<usize> {
     // BEGIN YOUR CODE
-    todo!()
+    // 1. split
+    let mut corpus: Vec<Vec<String>> = split_keep_whitespace(text)
+        .into_iter()
+        .map(|word| word.chars().map(String::from).collect())
+        .collect();
+    // 2. merge
+    for (left, right) in merges {
+        merge_pair(&mut corpus, (left, right));
+    }
+    // 3. flatten
+    corpus
+        .into_iter()
+        .flatten()
+        .map(|tok| tokens[&tok])
+        .collect()
     // END YOUR CODE
 }
