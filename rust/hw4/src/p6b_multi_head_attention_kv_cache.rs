@@ -1,9 +1,7 @@
 //! Problem 6b: Multi-head attention with KV caching.
 
-#[allow(unused_imports)]
 use candle_core::{bail, DType, Device, Result, Tensor};
 
-#[allow(unused_imports)]
 use crate::{self_attention, Linear};
 
 /// Multi-head self-attention with a pre-allocated KV cache for fast autoregressive decoding.
@@ -78,7 +76,6 @@ impl MultiHeadAttentionKVCache {
     ///
     /// # Output
     /// Output tensor of shape `[batch, seq_len, dim]`.
-    #[allow(unused_variables)]
     pub fn forward(
         &mut self,
         x: &Tensor,
@@ -86,48 +83,44 @@ impl MultiHeadAttentionKVCache {
         seq_pos: usize,
         use_kv_cache: bool,
     ) -> Result<Tensor> {
-        // BEGIN YOUR CODE
-        // - When `use_kv_cache == true`:
-        //   1. Project `k = self.wk.forward(x)?` and `v = self.wv.forward(x)?` for the new tokens.
-        //   2. Write `k` and `v` into `self.k_cache` and `self.v_cache` at positions
-        //      `seq_pos .. seq_pos + seq_len` (hint: `Tensor::slice_assign`).
-        //   3. Slice the full cached keys and values `0 .. seq_pos + seq_len` (hint: `Tensor::narrow`)
-        //      for multi-head attention against the new queries `q`.
         let (batch, seq_len, dim) = x.dims3()?;
         if dim != self.dim {
             bail!("dim mismatch");
         }
-        let head_dim = self.dim / self.n_heads;
-        let new_dims = &[batch, seq_len, self.n_heads, head_dim];
-        if use_kv_cache {
-            if batch != 1 {
-                bail!("bad batch");
+        let split_heads = |t: Tensor| -> Result<Tensor> {
+            let (b, s, d) = t.dims3()?;
+            if d != dim {
+                bail!("bad dim");
             }
-            // k_cache: Tensor::zeros((1, max_cache_size, dim), DType::F32, device)?,
-            // k: [1, seq_len, dim]
-            let k = self.wk.forward(x)?;
-            let v = self.wv.forward(x)?;
-            let target = &[0..1, seq_pos..seq_pos + seq_len, 0..dim];
-            self.k_cache = self.k_cache.slice_assign(target, &k)?;
-            self.v_cache = self.v_cache.slice_assign(target, &v)?;
-            let sa = {
-                let q = self.wq.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
-                let k = self.k_cache.narrow(1, 0, seq_pos + seq_len)?;
-                let v = self.v_cache.narrow(1, 0, seq_pos + seq_len)?;
-                self_attention(&q, &k, &v, mask)?
-            };
-        }
+            t.reshape(&[b, s, self.n_heads, self.dim / self.n_heads])?
+                .transpose(1, 2)
+        };
+        let merge_heads = |t: Tensor| -> Result<Tensor> {
+            t.transpose(1, 2)?
+                .contiguous()?
+                .reshape(&[batch, seq_len, dim])
+        };
+
         let sa = {
-            let q = self.wq.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
-            let k = self.wk.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
-            let v = self.wv.forward(x)?.reshape(new_dims)?.transpose(1, 2)?;
+            let mut k = self.wk.forward(x)?;
+            let mut v = self.wv.forward(x)?;
+            let q = split_heads(self.wq.forward(x)?)?;
+            if use_kv_cache {
+                if batch != 1 {
+                    bail!("bad batch");
+                }
+                let kv_seq_len = seq_len + seq_pos;
+                let target = &[0..1, seq_pos..kv_seq_len, 0..dim];
+                // Tensor::detach
+                self.k_cache = self.k_cache.slice_assign(target, &k)?.detach();
+                self.v_cache = self.v_cache.slice_assign(target, &v)?.detach();
+                k = self.k_cache.narrow(1, 0, kv_seq_len)?;
+                v = self.v_cache.narrow(1, 0, kv_seq_len)?;
+            }
+            k = split_heads(k)?;
+            v = split_heads(v)?;
             self_attention(&q, &k, &v, mask)?
         };
-        self.wp.forward(
-            &sa.transpose(1, 2)?
-                .contiguous()?
-                .reshape(&[batch, seq_len, dim])?,
-        )
-        // END YOUR CODE
+        self.wp.forward(&merge_heads(sa)?)
     }
 }

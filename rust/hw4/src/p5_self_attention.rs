@@ -31,6 +31,22 @@ pub fn self_attention(q: &Tensor, k: &Tensor, v: &Tensor, mask: Option<&Tensor>)
     if d == 0.0 {
         bail!("degenerate dim");
     }
+    let q_dims = q.dims();
+    let rank = q_dims.len();
+    assert!(rank >= 2);
+    let k_dims = k.dims();
+    assert_eq!(
+        rank,
+        k_dims.len(),
+        "q_dims={:?} k_dims={:?}",
+        q_dims,
+        k_dims
+    );
+    let v_dims = v.dims();
+    assert_eq!(rank, v_dims.len());
+    assert_eq!(&q_dims[0..rank - 2], &k_dims[0..rank - 2]);
+    assert_eq!(q_dims[rank - 1], k_dims[rank - 1]);
+    assert_eq!(&k_dims[0..rank - 1], &v_dims[0..rank - 1]);
     let v = v.contiguous()?;
     let k_t = k.t()?.contiguous()?;
     let mut z = q.affine(d.sqrt().recip(), 0.0)?.broadcast_matmul(&k_t)?;

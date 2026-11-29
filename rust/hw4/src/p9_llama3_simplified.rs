@@ -2,11 +2,9 @@
 
 use std::collections::HashMap;
 
-#[allow(unused_imports)]
-use candle_core::{DType, Device, Result, Tensor};
+use candle_core::{bail, DType, Device, Result, Tensor};
 
 use crate::llama::CausalLM;
-#[allow(unused_imports)]
 use crate::{Embedding, Linear, RMSNorm, TransformerBlock};
 
 /// Simplified Llama 3 model with learned positional embeddings (instead of RoPE).
@@ -51,7 +49,6 @@ impl Llama3Simplified {
     /// - `ffn_dim`: feed-forward hidden dimension
     /// - `num_layers`: number of Transformer blocks
     /// - `device`: Candle device on which to allocate weights and buffers
-    #[allow(unused_variables)]
     pub fn new(
         num_tokens: usize,
         dim: usize,
@@ -61,8 +58,38 @@ impl Llama3Simplified {
         num_layers: usize,
         device: &Device,
     ) -> Result<Self> {
+        if num_tokens == 0 || dim == 0 || n_heads == 0 || max_seq_len == 0 || ffn_dim == 0 {
+            // num_layers can be 0
+            bail!("degenerate");
+        }
         // BEGIN YOUR CODE
-        todo!()
+        let eps = 1e-5;
+        let mask = {
+            let lower_tri = Tensor::tril2(max_seq_len, DType::U8, device)?;
+            let zeros = Tensor::new(0_f32, device)?.broadcast_as((max_seq_len, max_seq_len))?;
+            let neg_inf =
+                Tensor::new(f32::NEG_INFINITY, device)?.broadcast_as((max_seq_len, max_seq_len))?;
+            lower_tri.where_cond(&zeros, &neg_inf)?
+        };
+        let mut layers = Vec::with_capacity(num_layers);
+        for _ in 0..num_layers {
+            layers.push(TransformerBlock::new(
+                dim,
+                n_heads,
+                ffn_dim,
+                max_seq_len,
+                device,
+            )?);
+        }
+
+        Ok(Self {
+            embedding: Embedding::new(num_tokens, dim, device)?,
+            pos_embeddings: Tensor::zeros((max_seq_len, dim), DType::F32, device)?,
+            layers,
+            norm: RMSNorm::new(dim, eps, device)?,
+            output: Linear::new(dim, num_tokens, device)?,
+            mask,
+        })
         // END YOUR CODE
     }
 
@@ -75,10 +102,42 @@ impl Llama3Simplified {
     ///
     /// # Output
     /// Logits tensor of shape `[batch, seq_len, num_tokens]`.
-    #[allow(unused_variables)]
-    pub fn forward(&mut self, tokens: &Tensor, seq_pos: usize, use_kv_cache: bool) -> Result<Tensor> {
+    pub fn forward(
+        &mut self,
+        tokens: &Tensor,
+        seq_pos: usize,
+        use_kv_cache: bool,
+    ) -> Result<Tensor> {
         // BEGIN YOUR CODE
-        todo!()
+        // 1. Look up token embeddings for `tokens` (`[batch, seq_len]`) and add positional embeddings
+        //    for positions `seq_pos .. seq_pos + seq_len`.
+        let (_batch, seq_len) = tokens.dims2()?;
+        // embeds: [batch, seq_len, dim]
+        let mut z = self
+            .embedding
+            .forward(tokens)?
+            .broadcast_add(&self.pos_embeddings.narrow(0, seq_pos, seq_len)?)?;
+        // 2. Slice the causal mask:
+        //    - When `use_kv_cache == true`: rows `seq_pos .. seq_pos + seq_len` and columns
+        //      `0 .. seq_pos + seq_len` (so each new query attends to all past + current cached keys).
+        //    - When `use_kv_cache == false`: rows `0 .. seq_len` and columns `0 .. seq_len`.
+        let row_start = if use_kv_cache { seq_pos } else { 0 };
+        let mask = if seq_len == 1 {
+            None
+        } else {
+            Some(
+                self.mask
+                    .narrow(0, row_start, seq_len)?
+                    .narrow(1, 0, row_start + seq_len)?
+                    .contiguous()?,
+            )
+        };
+        // 3. Pass sequentially through every block in `self.layers`.
+        for layer in &mut self.layers {
+            z = layer.forward(&z, mask.as_ref(), seq_pos, use_kv_cache)?;
+        }
+        // 4. Apply `self.norm`, then `self.output`, returning logits of shape `[batch, seq_len, num_tokens]`.
+        self.output.forward(&self.norm.forward(&z)?)
         // END YOUR CODE
     }
 
