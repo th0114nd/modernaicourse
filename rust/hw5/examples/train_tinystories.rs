@@ -30,8 +30,8 @@ use std::path::PathBuf;
 
 use candle_core::{Device, Error, Result};
 use hw5::{
-    Adam, DataLoader, Gpt2Tokenizer, LLM, Tokenizer, bpe_decode, bpe_encode, download_tinystories,
-    generate, padded_vocab_size, pretokenize_data, read_char_chunk, train_bpe, train_llm,
+    bpe_decode, bpe_encode, download_tinystories, generate, padded_vocab_size, pretokenize_data,
+    read_char_chunk, train_bpe, train_llm, Adam, DataLoader, Gpt2Tokenizer, Tokenizer, LLM,
 };
 
 struct Config {
@@ -82,7 +82,10 @@ fn parse_args() -> Config {
 }
 
 fn run_bpe_demo(txt_path: &PathBuf) -> Result<()> {
-    eprintln!("Reading 100,000 characters from {} for BPE training...", txt_path.display());
+    eprintln!(
+        "Reading 100,000 characters from {} for BPE training...",
+        txt_path.display()
+    );
     let file = File::open(txt_path).map_err(Error::wrap)?;
     let mut reader = BufReader::new(file);
     let train_text = read_char_chunk(&mut reader, 100_000).map_err(Error::wrap)?;
@@ -93,7 +96,11 @@ fn run_bpe_demo(txt_path: &PathBuf) -> Result<()> {
     let decoded = bpe_decode(&encoded, &tokens);
 
     println!("Original text ({} chars):\n{test_text}", test_text.len());
-    println!("\nEncoded into {} tokens: {:?}", encoded.len(), &encoded[..encoded.len().min(32)]);
+    println!(
+        "\nEncoded into {} tokens: {:?}",
+        encoded.len(),
+        &encoded[..encoded.len().min(32)]
+    );
     assert_eq!(test_text, decoded, "BPE round-trip decode mismatch!");
     println!("\nBPE round-trip verified successfully!");
     Ok(())
@@ -148,7 +155,9 @@ fn main() -> Result<()> {
                 6usize,
             ),
             other => {
-                candle_core::bail!("unknown --mode '{other}' (expected: bpe | tiny | small | full)");
+                candle_core::bail!(
+                    "unknown --mode '{other}' (expected: bpe | tiny | small | full)"
+                );
             }
         };
 
@@ -167,19 +176,24 @@ fn main() -> Result<()> {
         loader.len()
     );
 
-    let mut model = LLM::new(vocab_size, dim, n_heads, seq_len, ffn_dim, num_layers, &device)?;
+    let mut model = LLM::new(
+        vocab_size, dim, n_heads, seq_len, ffn_dim, num_layers, &device,
+    )?;
     let mut opt = Adam::new(model.parameters(), 1e-3, (0.9, 0.95), 1e-8)?;
     train_llm(&mut model, &loader, &mut opt)?;
 
     let prompt_tokens = tokenizer.encode(&cfg.prompt);
-    println!("\n--- Generation (temp={}, max_tokens={}) ---", cfg.temp, cfg.max_tokens);
+    println!(
+        "\n--- Generation (temp={}, max_tokens={}) ---",
+        cfg.temp, cfg.max_tokens
+    );
     print!("{}", cfg.prompt);
     let generated = generate(
         &mut model,
         &prompt_tokens,
         &tokenizer,
         cfg.temp,
-        cfg.max_tokens,
+        cfg.max_tokens.min(seq_len - prompt_tokens.len()),
         true,
     )?;
     println!("\n--- Generated {} tokens ---", generated.len());

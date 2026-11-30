@@ -55,7 +55,6 @@ impl LLM {
             let neg_inf = Tensor::new(f32::NEG_INFINITY, device)?.broadcast_as(mask_shape)?;
             lower_tri.where_cond(&zeros, &neg_inf)?
         };
-
         Ok(Self {
             embedding: Embedding::new(num_tokens, dim, device)?,
             pos_embeddings: Var::randn(0.0_f32, 1.0_f32, (max_seq_len, dim), device)?,
