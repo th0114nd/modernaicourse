@@ -1,6 +1,5 @@
 //! Problem 3: Merging an adjacent token pair in place across the corpus.
 
-use std::mem;
 /// Merge every non-overlapping left-to-right occurrence of `pair` in `corpus` in place.
 ///
 /// For example, merging `(" ", "t")` in `[[" ", "t", "e", "s", "t"]]` mutates it into

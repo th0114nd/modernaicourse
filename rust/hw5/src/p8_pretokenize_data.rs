@@ -1,16 +1,12 @@
 //! Problem 8: Chunked pretokenization of a text file to a binary `u16` token file.
 
-#[allow(unused_imports)]
 use std::fs::File;
-#[allow(unused_imports)]
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 
-#[allow(unused_imports)]
-use candle_core::{Error, Result};
+use candle_core::Result;
 
-#[allow(unused_imports)]
-use crate::{Tokenizer, read_char_chunk};
+use crate::{read_char_chunk, Tokenizer};
 
 /// Tokenize a text file in chunks of `chunk_size` characters and write the resulting token IDs
 /// as packed little-endian `u16` integers to `out_filename`.
@@ -31,7 +27,6 @@ use crate::{Tokenizer, read_char_chunk};
 /// - `out_filename`: output binary `.bin` file path (packed little-endian `u16`)
 /// - `chunk_size`: maximum number of Unicode characters read per chunk (e.g. `1 << 20`)
 /// - `max_chunks`: optional cap on the number of chunks to process
-#[allow(unused_variables)]
 pub fn pretokenize_data<T, P1, P2>(
     tokenizer: &T,
     in_filename: P1,
@@ -44,7 +39,22 @@ where
     P1: AsRef<Path>,
     P2: AsRef<Path>,
 {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    let in_file = File::open(in_filename)?;
+    let mut in_reader = BufReader::with_capacity(1 << 20, in_file);
+    let out_file = File::create(out_filename)?;
+    let mut out_writer = BufWriter::with_capacity(1 << 20, out_file);
+
+    for _ in 0..max_chunks.unwrap_or(usize::MAX) {
+        let chunk = read_char_chunk(&mut in_reader, chunk_size)?;
+        if chunk.is_empty() {
+            break;
+        }
+        let encoded = tokenizer.encode(&chunk);
+        for token in encoded {
+            let token: u16 = token.try_into()?;
+            out_writer.write_all(&token.to_le_bytes())?;
+        }
+    }
+    out_writer.flush()?;
+    Ok(())
 }

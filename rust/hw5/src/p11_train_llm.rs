@@ -1,10 +1,8 @@
 //! Problem 11: LLM pretraining loop.
 
-#[allow(unused_imports)]
 use candle_core::{DType, Result, Tensor};
 
-#[allow(unused_imports)]
-use crate::{CausalLM, Optimizer, cross_entropy_loss};
+use crate::{cross_entropy_loss, CausalLM, Optimizer};
 
 /// Run one full training pass over all `(x, y)` minibatches in `loader`.
 ///
@@ -21,14 +19,19 @@ use crate::{CausalLM, Optimizer, cross_entropy_loss};
 /// - `model`: causal language model implementing [`CausalLM`]
 /// - `loader`: iterable yielding `Result<(Tensor, Tensor)>` (e.g. `&DataLoader`)
 /// - `opt`: parameter optimizer implementing [`Optimizer`] (e.g. `&mut Adam`)
-#[allow(unused_variables)]
 pub fn train_llm<M, I, O>(model: &mut M, loader: I, opt: &mut O) -> Result<()>
 where
     M: CausalLM,
     I: IntoIterator<Item = Result<(Tensor, Tensor)>>,
     O: Optimizer,
 {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    for item in loader.into_iter() {
+        let (x, y) = item?;
+        let logits = model.forward(&x, 0, false)?.to_dtype(DType::F32)?;
+        let loss = cross_entropy_loss(&logits, &y)?;
+        opt.zero_grad();
+        let grads = loss.backward()?;
+        opt.step(&grads)?;
+    }
+    Ok(())
 }

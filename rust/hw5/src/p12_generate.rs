@@ -2,12 +2,10 @@
 
 use std::io::{self, Write};
 
-#[allow(unused_imports)]
-use candle_core::{DType, Error, Result, Tensor};
+use candle_core::{bail, IndexOp, Result, Tensor};
 
-use crate::nn::CausalLM;
-#[allow(unused_imports)]
 use crate::nn::multinomial;
+use crate::nn::CausalLM;
 use crate::tinystories::Tokenizer;
 
 /// Generate tokens autoregressively using KV caching, optionally streaming decoded
@@ -32,7 +30,6 @@ use crate::tinystories::Tokenizer;
 ///    - **Decode step**: wrap `[next_token]` as a `[1, 1]` `u32` tensor on `&device`, call
 ///      `model.forward(&next_tensor, seq_pos, true)?`, and advance `seq_pos += 1`.
 /// 5. Return `generated` (excluding `prompt_tokens`, including `eot_token` if sampled).
-#[allow(unused_variables, unused_mut)]
 pub fn generate_with_writer<M: CausalLM, T: Tokenizer>(
     model: &mut M,
     prompt_tokens: &[u32],
@@ -41,9 +38,44 @@ pub fn generate_with_writer<M: CausalLM, T: Tokenizer>(
     max_tokens: usize,
     mut writer: Option<&mut dyn Write>,
 ) -> Result<Vec<u32>> {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    // early exit
+    if max_tokens == 0 {
+        return Ok(Vec::new());
+    }
+    if temp == 0.0 {
+        bail!("0T");
+    }
+    // prefill
+    let device = model.device().clone();
+    let prompt_tensor = Tensor::new(prompt_tokens, &device)?.reshape((1, prompt_tokens.len()))?;
+    let seq_len = prompt_tokens.len();
+    if seq_len == 0 {
+        bail!("no prompt");
+    }
+    let mut logits = model
+        .forward(&prompt_tensor, 0, true)?
+        .i((0, seq_len - 1))?;
+    let mut generated = vec![];
+    // loop
+    for seq_pos in prompt_tokens.len()..prompt_tokens.len() + max_tokens {
+        logits = logits.affine(temp.recip(), 0.0)?;
+        let m = logits.max_all()?;
+        let likelihoods = logits.broadcast_sub(&m)?.exp()?;
+        let probs = likelihoods.broadcast_div(&likelihoods.sum_all()?)?;
+        let next_token = multinomial(&probs)?;
+        generated.push(next_token);
+        if let Some(w) = writer.as_deref_mut() {
+            let msg = tokenizer.decode(&[next_token])?;
+            w.write_all(msg.as_bytes())?;
+            w.flush()?;
+        }
+        if next_token == tokenizer.eot_token() || generated.len() == max_tokens {
+            break;
+        }
+        let next_tensor = Tensor::new(next_token, &device)?.reshape((1, 1))?;
+        logits = model.forward(&next_tensor, seq_pos, true)?.i((0, 0))?;
+    }
+    Ok(generated)
 }
 
 /// Provided wrapper (do not modify): autoregressive generation matching `hw5.py`'s signature.

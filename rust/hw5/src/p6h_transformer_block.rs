@@ -1,9 +1,7 @@
 //! Problem 6h: Pre-norm `TransformerBlock` with functional `rms_norm` and `MLP`.
 
-#[allow(unused_imports)]
 use candle_core::{Device, Result, Tensor, Var};
 
-#[allow(unused_imports)]
 use crate::{MLP, MultiHeadAttentionKVCache, rms_norm};
 
 /// Pre-norm Transformer decoder block with residual connections:
@@ -23,7 +21,6 @@ pub struct TransformerBlock {
 
 impl TransformerBlock {
     /// Initialize a `TransformerBlock`.
-    #[allow(unused_variables)]
     pub fn new(
         dim: usize,
         n_heads: usize,
@@ -31,13 +28,13 @@ impl TransformerBlock {
         max_cache_size: usize,
         device: &Device,
     ) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        Ok(Self {
+            attn: MultiHeadAttentionKVCache::new(dim, n_heads, max_cache_size, device)?,
+            mlp: MLP::new(dim, ffn_dim, device)?,
+        })
     }
 
     /// Apply one Transformer block to `x` of shape `[batch, seq_len, dim]`.
-    #[allow(unused_variables)]
     pub fn forward(
         &mut self,
         x: &Tensor,
@@ -45,15 +42,21 @@ impl TransformerBlock {
         seq_pos: usize,
         use_kv_cache: bool,
     ) -> Result<Tensor> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        let eps = 1e-5;
+        let attn_out = self
+            .attn
+            .forward(&rms_norm(x, eps)?, mask, seq_pos, use_kv_cache)?;
+        let z = (attn_out + x)?;
+        self.mlp.forward(&rms_norm(&z, eps)?)? + z
     }
 
     /// Return all trainable parameters owned by this block.
     pub fn parameters(&self) -> Vec<Var> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        self.attn
+            .parameters()
+            .iter()
+            .chain(self.mlp.parameters().iter())
+            .cloned()
+            .collect()
     }
 }

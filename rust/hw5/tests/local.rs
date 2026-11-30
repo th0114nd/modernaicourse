@@ -948,10 +948,12 @@ mod local {
     #[test]
     fn test_adam() {
         let device = Device::Cpu;
-        let w1 = Var::from_tensor(&seeded_randn(&[4, 6], 120, &device).unwrap()).unwrap();
-        let w2 = Var::from_tensor(&seeded_randn(&[3, 4], 121, &device).unwrap()).unwrap();
-        let ref_w1 = Var::from_tensor(w1.as_tensor()).unwrap();
-        let ref_w2 = Var::from_tensor(w2.as_tensor()).unwrap();
+        let init_w1 = seeded_randn(&[4, 6], 120, &device).unwrap();
+        let init_w2 = seeded_randn(&[3, 4], 121, &device).unwrap();
+        let w1 = Var::from_tensor(&init_w1).unwrap();
+        let w2 = Var::from_tensor(&init_w2).unwrap();
+        let ref_w1 = Var::from_tensor(&init_w1).unwrap();
+        let ref_w2 = Var::from_tensor(&init_w2).unwrap();
 
         let mut opt = Adam::new(vec![w1.clone(), w2.clone()], 1e-3, (0.9, 0.95), 1e-8).unwrap();
         let mut ref_opt = RefAdam::new(vec![ref_w1.clone(), ref_w2.clone()], 1e-3, (0.9, 0.95), 1e-8);

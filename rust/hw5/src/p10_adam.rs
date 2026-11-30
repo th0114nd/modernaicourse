@@ -2,8 +2,7 @@
 
 use std::collections::HashMap;
 
-#[allow(unused_imports)]
-use candle_core::{Result, Tensor, TensorId, Var, backprop::GradStore};
+use candle_core::{backprop::GradStore, bail, Error, Result, Tensor, TensorId, Var};
 
 use crate::Optimizer;
 
@@ -45,11 +44,25 @@ impl Adam {
     /// - `lr`: learning rate $\eta$ (e.g. `1e-3`)
     /// - `betas`: `(\beta_1, \beta_2)` decay rates (e.g. `(0.9, 0.999)` or `(0.9, 0.95)`)
     /// - `eps`: numerical stability constant $\epsilon$ (e.g. `1e-8`)
-    #[allow(unused_variables)]
     pub fn new(params: Vec<Var>, lr: f64, betas: (f64, f64), eps: f64) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        if lr < 0.0 {
+            bail!("learning rate");
+        }
+        let mut m = HashMap::new();
+        let mut v = HashMap::new();
+        for p in params.iter() {
+            m.insert(p.id(), p.zeros_like()?);
+            v.insert(p.id(), p.zeros_like()?);
+        }
+        Ok(Self {
+            params,
+            lr,
+            betas,
+            eps,
+            m,
+            v,
+            t: 0,
+        })
     }
 
     /// Provided convenience method (do not modify): delegates to [`Optimizer::step`].
@@ -65,10 +78,33 @@ impl Adam {
 
 impl Optimizer for Adam {
     /// Apply one bias-corrected Adam update using gradients from `grads`.
-    #[allow(unused_variables)]
     fn step(&mut self, grads: &GradStore) -> Result<()> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        self.t += 1;
+        for param in &self.params {
+            let pid = param.id();
+            let m = self.m.get_mut(&pid).ok_or_else(|| Error::msg("no m"))?;
+            let v = self.v.get_mut(&pid).ok_or_else(|| Error::msg("no v"))?;
+            let g = grads
+                .get(param.as_tensor())
+                .ok_or_else(|| Error::msg("no g"))?;
+            let (b1, b2) = self.betas;
+            // m <- b1 m + (1 - b1) g
+            *m = m.affine(b1, 0.0)?.add(&g.affine(1.0 - b1, 0.0)?)?;
+            // v <- b2 v + (1 - b2) g^2
+            *v = v.affine(b2, 0.0)?.add(&g.sqr()?.affine(1.0 - b2, 0.0)?)?;
+            // mhat <- m/(1-b1^t)
+            let mhat = m.affine((1.0 - b1.powi(self.t as i32)).recip(), 0.0)?;
+            // vhat <- v/(1-b2^t)
+            let vhat = v.affine((1.0 - b2.powi(self.t as i32)).recip(), 0.0)?;
+            // w <- w - eta * mhat/(sqrt(vhat) + eps)
+            let w = param.as_tensor();
+            let wp = w.sub(
+                &mhat
+                    .div(&vhat.sqrt()?.affine(1.0, self.eps)?)?
+                    .affine(self.lr, 0.0)?,
+            )?;
+            param.set(&wp)?;
+        }
+        Ok(())
     }
 }

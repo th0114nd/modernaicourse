@@ -1,7 +1,6 @@
 //! Problem 7: Arbitrary-rank cross-entropy loss.
 
-#[allow(unused_imports)]
-use candle_core::{D, Result, Tensor};
+use candle_core::{bail, Error, Result, Tensor};
 
 /// Compute the average cross-entropy loss over an arbitrary-rank batch of logits and targets:
 ///
@@ -18,9 +17,18 @@ use candle_core::{D, Result, Tensor};
 /// - Reshape `logits` to `[M, k]` and `y` to `[M]` (where `M = y.elem_count()`).
 /// - Subtract row-wise maxima (`logits_2d.max_keepdim(D::Minus1)?`) before `exp()` for numerical stability.
 /// - Extract target logits with `logits_2d.gather(&y_1d.unsqueeze(1)?, 1)?.squeeze(1)?`.
-#[allow(unused_variables)]
 pub fn cross_entropy_loss(logits: &Tensor, y: &Tensor) -> Result<Tensor> {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    let (&k, others) = logits
+        .dims()
+        .split_last()
+        .ok_or_else(|| Error::msg("no dims"))?;
+    if others != y.dims() {
+        bail!("dim mismatch");
+    }
+    let m = y.elem_count();
+    let logits = logits.reshape((m, k))?;
+    let lse = logits.log_sum_exp(1)?;
+    let y = y.reshape((m, 1))?;
+    let indexed = logits.gather(&y, 1)?.squeeze(1)?;
+    lse.sub(&indexed)?.mean_all()
 }

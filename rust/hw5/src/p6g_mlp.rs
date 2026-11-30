@@ -1,9 +1,7 @@
 //! Problem 6g: Two-layer `MLP` feed-forward network.
 
-#[allow(unused_imports)]
-use candle_core::{Device, Result, Tensor, Var};
+use candle_core::{Device, Result, Tensor, Var, bail};
 
-#[allow(unused_imports)]
 use crate::{Linear, silu};
 
 /// Standard two-layer feed-forward network with SiLU nonlinearity:
@@ -25,25 +23,28 @@ pub struct MLP {
 
 impl MLP {
     /// Initialize the two-layer `MLP`.
-    #[allow(unused_variables)]
     pub fn new(dim: usize, ffn_dim: usize, device: &Device) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        if dim == 0 || ffn_dim == 0 {
+            bail!("bad dims");
+        }
+        Ok(Self {
+            w1: Linear::new(dim, ffn_dim, device)?,
+            w2: Linear::new(ffn_dim, dim, device)?,
+        })
     }
 
     /// Apply $\text{SiLU}(X W_1^T) W_2^T$ to `x` of shape `[..., dim]`.
-    #[allow(unused_variables)]
     pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        self.w2.forward(&silu(&self.w1.forward(x)?)?)
     }
 
     /// Return all trainable parameters owned by this layer.
     pub fn parameters(&self) -> Vec<Var> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        self.w1
+            .parameters()
+            .iter()
+            .chain(self.w2.parameters().iter())
+            .cloned()
+            .collect()
     }
 }

@@ -1,6 +1,6 @@
 //! Problem 6e: Scaled dot-product self-attention.
 
-use candle_core::{bail, Result, Tensor, D};
+use candle_core::{D, Result, Tensor, bail};
 
 /// Compute scaled dot-product attention with an optional additive mask:
 ///

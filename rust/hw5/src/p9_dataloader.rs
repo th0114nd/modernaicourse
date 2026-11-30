@@ -1,13 +1,10 @@
 //! Problem 9: Disk-backed sequential token `DataLoader`.
 
-#[allow(unused_imports)]
-use std::fs::File;
-#[allow(unused_imports)]
+use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-#[allow(unused_imports)]
-use candle_core::{Device, Error, Result, Tensor};
+use candle_core::{bail, Device, Error, Result, Tensor};
 
 /// Sequential token data loader backed by a packed little-endian `u16` binary file.
 ///
@@ -21,26 +18,18 @@ use candle_core::{Device, Error, Result, Tensor};
 /// fresh at batch `0`.
 #[derive(Debug, Clone)]
 pub struct DataLoader {
-    #[allow(dead_code)]
     filename: PathBuf,
-    #[allow(dead_code)]
     seq_len: usize,
-    #[allow(dead_code)]
     batch_size: usize,
-    #[allow(dead_code)]
     device: Device,
-    #[allow(dead_code)]
     num_batches: usize,
 }
 
 /// Iterator over `(x, y)` token minibatches yielded by [`DataLoader::iter`].
 #[derive(Debug)]
 pub struct DataLoaderIter<'a> {
-    #[allow(dead_code)]
     loader: &'a DataLoader,
-    #[allow(dead_code)]
     current_batch: usize,
-    #[allow(dead_code)]
     file: Option<File>,
 }
 
@@ -52,16 +41,27 @@ impl DataLoader {
     /// - Compute `num_batches`: batch `b` starts at byte offset `b * seq_len * batch_size * 2`
     ///   and requires `(seq_len + 1) * batch_size * 2` bytes, so `num_batches` is the number of
     ///   batches `b >= 0` for which `b * seq_len * batch_size * 2 + (seq_len + 1) * batch_size * 2 <= file_size`.
-    #[allow(unused_variables)]
     pub fn new<P: AsRef<Path>>(
         filename: P,
         seq_len: usize,
         batch_size: usize,
         device: Device,
     ) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        if seq_len == 0 || batch_size == 0 {
+            bail!("bad input");
+        }
+        let metadata = fs::metadata(&filename)?;
+        let max_batch = (metadata.len() as usize)
+            .checked_sub((seq_len + 1) * batch_size * 2)
+            .ok_or_else(|| Error::msg("underflow"))?
+            / (seq_len * batch_size * 2);
+        Ok(Self {
+            filename: filename.as_ref().into(),
+            seq_len,
+            batch_size,
+            device,
+            num_batches: max_batch + 1,
+        })
     }
 
     /// Number of complete minibatches in this dataset.
@@ -76,9 +76,11 @@ impl DataLoader {
 
     /// Create a fresh iterator starting at batch `0`.
     pub fn iter(&self) -> DataLoaderIter<'_> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        DataLoaderIter {
+            loader: self,
+            current_batch: 0,
+            file: None,
+        }
     }
 }
 
@@ -88,9 +90,37 @@ impl<'a> Iterator for DataLoaderIter<'a> {
     /// Seek to the current batch, read `(seq_len + 1) * batch_size` `u16` tokens,
     /// and return `(x, y)` of shape `[batch_size, seq_len]` (`DType::U32`).
     fn next(&mut self) -> Option<Self::Item> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        if self.current_batch == self.loader.num_batches {
+            return None;
+        }
+        Some((|| {
+            let seq_len = self.loader.seq_len;
+            let batch_size = self.loader.batch_size;
+            let window_bytes = (seq_len + 1) * batch_size * 2;
+            let stride_bytes = seq_len * batch_size * 2;
+            let file = match self.file.as_mut() {
+                Some(f) => f,
+                None => {
+                    let f = File::open(&self.loader.filename)?;
+                    self.file.insert(f)
+                }
+            };
+            file.seek(SeekFrom::Start((self.current_batch * stride_bytes) as u64))?;
+            let mut buf = vec![0u8; window_bytes];
+            file.read_exact(&mut buf)?;
+            let tokens: Vec<_> = buf
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|[b0, b1]| u16::from_le_bytes([*b0, *b1]) as u32)
+                .collect();
+            let xy = Tensor::from_vec(tokens, (batch_size, seq_len + 1), &self.loader.device)?;
+            self.current_batch += 1;
+            Ok((
+                xy.narrow(1, 0, seq_len)?.contiguous()?,
+                xy.narrow(1, 1, seq_len)?.contiguous()?,
+            ))
+        })())
     }
 }
 
