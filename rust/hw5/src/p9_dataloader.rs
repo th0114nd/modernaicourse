@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use candle_core::{bail, Device, Error, Result, Tensor};
+use candle_core::{bail, Device, Result, Tensor};
 
 /// Sequential token data loader backed by a packed little-endian `u16` binary file.
 ///
@@ -50,17 +50,21 @@ impl DataLoader {
         if seq_len == 0 || batch_size == 0 {
             bail!("bad input");
         }
-        let metadata = fs::metadata(&filename)?;
-        let max_batch = (metadata.len() as usize)
-            .checked_sub((seq_len + 1) * batch_size * 2)
-            .ok_or_else(|| Error::msg("underflow"))?
-            / (seq_len * batch_size * 2);
+        let filesize = fs::metadata(&filename)?.len() as usize;
+        let num_batches = if filesize < (seq_len + 1) * batch_size * 2 {
+            0
+        } else {
+            1 + filesize
+                .checked_sub((seq_len + 1) * batch_size * 2)
+                .unwrap_or(usize::MAX)
+                / (seq_len * batch_size * 2)
+        };
         Ok(Self {
             filename: filename.as_ref().into(),
             seq_len,
             batch_size,
             device,
-            num_batches: max_batch + 1,
+            num_batches,
         })
     }
 

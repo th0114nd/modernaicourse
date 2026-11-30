@@ -10,9 +10,11 @@ use std::collections::HashMap;
 ///
 /// # Output
 /// Decoded string obtained by concatenating the token string for each ID in `seq`.
-#[allow(unused_variables)]
 pub fn bpe_decode(seq: &[usize], tokens: &HashMap<String, usize>) -> String {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    let inverted: HashMap<usize, &str> = tokens.iter().map(|(k, v)| (*v, k.as_str())).collect();
+    let mut out = String::with_capacity(3 * seq.len());
+    for token in seq {
+        out.push_str(inverted[token]);
+    }
+    out
 }

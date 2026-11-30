@@ -84,9 +84,9 @@ impl Optimizer for Adam {
             let pid = param.id();
             let m = self.m.get_mut(&pid).ok_or_else(|| Error::msg("no m"))?;
             let v = self.v.get_mut(&pid).ok_or_else(|| Error::msg("no v"))?;
-            let g = grads
-                .get(param.as_tensor())
-                .ok_or_else(|| Error::msg("no g"))?;
+            let Some(g) = grads.get(param.as_tensor()) else {
+                continue;
+            };
             let (b1, b2) = self.betas;
             // m <- b1 m + (1 - b1) g
             *m = m.affine(b1, 0.0)?.add(&g.affine(1.0 - b1, 0.0)?)?;
