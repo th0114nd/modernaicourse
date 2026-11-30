@@ -1,6 +1,7 @@
 //! Problem 11: LLM pretraining loop.
 
 use candle_core::{DType, Result, Tensor};
+use kdam::tqdm;
 
 use crate::{cross_entropy_loss, CausalLM, Optimizer};
 
@@ -25,7 +26,7 @@ where
     I: IntoIterator<Item = Result<(Tensor, Tensor)>>,
     O: Optimizer,
 {
-    for item in loader.into_iter() {
+    for item in tqdm!(loader.into_iter()) {
         let (x, y) = item?;
         let logits = model.forward(&x, 0, false)?.to_dtype(DType::F32)?;
         let loss = cross_entropy_loss(&logits, &y)?;
