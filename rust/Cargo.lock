@@ -1086,6 +1086,7 @@ dependencies = [
  "candle-core",
  "common",
  "hf-hub",
+ "hw5",
  "rand",
  "rustc-hash",
  "serde",

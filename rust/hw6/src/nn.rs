@@ -14,7 +14,7 @@
 //!   in a `DType::U8` mask tensor, enabling PyTorch-style boolean indexing (`logits[mask]`,
 //!   `y[mask]`) via `reshape` + `Tensor::index_select`.
 
-use candle_core::{DType, Device, Result, Tensor, backprop::GradStore};
+use candle_core::{DType, Device, Result, Tensor};
 use rand::Rng;
 
 /// Trait for causal language models supporting both training and KV-cached inference.
@@ -34,15 +34,16 @@ pub trait CausalLM {
     }
 }
 
-/// Trait for parameter optimizers updated from a Candle [`GradStore`].
-pub trait Optimizer {
-    /// Apply one parameter update using gradients returned by `loss.backward()?`.
-    fn step(&mut self, grads: &GradStore) -> Result<()>;
+pub use hw5::Optimizer;
+// /// Trait for parameter optimizers updated from a Candle [`GradStore`].
+// pub trait Optimizer {
+//     /// Apply one parameter update using gradients returned by `loss.backward()?`.
+//     fn step(&mut self, grads: &GradStore) -> Result<()>;
 
-    /// No-op in Candle: unlike PyTorch's persistent `.grad` buffers,
-    /// `Tensor::backward` returns a fresh [`GradStore`] on every step.
-    fn zero_grad(&mut self) {}
-}
+//     /// No-op in Candle: unlike PyTorch's persistent `.grad` buffers,
+//     /// `Tensor::backward` returns a fresh [`GradStore`] on every step.
+//     fn zero_grad(&mut self) {}
+// }
 
 /// Sample a single index from a 1D probability distribution tensor (`f32`).
 ///

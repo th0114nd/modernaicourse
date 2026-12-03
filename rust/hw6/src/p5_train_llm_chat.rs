@@ -1,9 +1,7 @@
 //! Problem 5: Supervised chat finetuning loop (`train_llm_chat`) with masked cross-entropy loss.
 
-#[allow(unused_imports)]
 use candle_core::{DType, Result, Tensor};
 
-#[allow(unused_imports)]
 use crate::{CausalLM, Optimizer, cross_entropy_loss, mask_indices};
 
 /// Run one pass of supervised chat finetuning over `(x, y, mask)` minibatches.
@@ -19,7 +17,6 @@ use crate::{CausalLM, Optimizer, cross_entropy_loss, mask_indices};
 ///    - `let masked_y = y.reshape((b * s,))?.index_select(&idx, 0)?;`
 /// 4. Compute `let loss = cross_entropy_loss(&masked_logits, &masked_y)?;`.
 /// 5. Call `opt.zero_grad();`, `let grads = loss.backward()?;`, and `opt.step(&grads)?;`.
-#[allow(unused_variables)]
 pub fn train_llm_chat<M, I, O>(
     model: &mut M,
     chat_loader: I,
@@ -31,7 +28,26 @@ where
     I: IntoIterator<Item = Result<(Tensor, Tensor, Tensor)>>,
     O: Optimizer,
 {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    for (step, batch) in chat_loader.into_iter().enumerate() {
+        if let Some(limit) = max_iter
+            && limit <= step
+        {
+            break;
+        }
+        let (x, y, mask) = batch?;
+
+        let logits = model.forward(&x, 0, false)?.to_dtype(DType::F32)?;
+        let (b, s, v) = logits.dims3()?;
+        let idx = mask_indices(&mask)?;
+        if idx.elem_count() == 0 {
+            continue;
+        }
+        let masked_logits = logits.reshape((b * s, v))?.index_select(&idx, 0)?;
+        let masked_y = y.reshape((b * s,))?.index_select(&idx, 0)?;
+        let loss = cross_entropy_loss(&masked_logits, &masked_y)?;
+        opt.zero_grad();
+        let grads = loss.backward()?;
+        opt.step(&grads)?;
+    }
+    Ok(())
 }

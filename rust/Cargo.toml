@@ -23,6 +23,7 @@ serde_json = "1.0"
 tiktoken-rs = "0.12.1"
 ureq = "3.5.2"
 common = { path = "common" }
+hw5 = { path = "hw5" }
 
 [profile.release]
 debug = true

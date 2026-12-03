@@ -1,7 +1,7 @@
 //! Problem 3: Building the assistant-response loss mask for chat SFT and DPO.
 
 #[allow(unused_imports)]
-use crate::chat::{ASSISTANT_CLOSE, ASSISTANT_OPEN, Tokenizer};
+use crate::chat::{Tokenizer, ASSISTANT_CLOSE, ASSISTANT_OPEN};
 
 /// Build a boolean mask selecting only the assistant-response tokens for training.
 ///
@@ -19,9 +19,22 @@ use crate::chat::{ASSISTANT_CLOSE, ASSISTANT_OPEN, Tokenizer};
 /// # Example
 /// Given `[7, <ASSISTANT>, 1, 2, </ASSISTANT>, 8]`:
 /// returns `[false, false, true, true, true, false]`.
-#[allow(unused_variables)]
 pub fn get_loss_mask<T: Tokenizer>(tokens: &[u32], tokenizer: &T) -> Vec<bool> {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    let start = tokenizer
+        .special_token("<ASSISTANT>")
+        .expect("<ASSISTANT> must be special");
+    let end = tokenizer
+        .special_token("</ASSISTANT>")
+        .expect("</ASSISTANT> must be special");
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut state = 0;
+    for &token in tokens {
+        out.push(state >= 1);
+        if token == start {
+            state += 1;
+        } else if token == end {
+            state -= 1;
+        }
+    }
+    out
 }

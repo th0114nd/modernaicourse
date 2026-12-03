@@ -1,16 +1,12 @@
 //! Problem 4: Chat minibatch `DataLoaderChat` yielding `(x, y, mask)` tensors.
 
-#[allow(unused_imports)]
 use std::fs::File;
-#[allow(unused_imports)]
 use std::io::BufReader;
 use std::path::Path;
 
-#[allow(unused_imports)]
-use candle_core::{Device, Error, Result, Tensor};
+use candle_core::{bail, Device, Error, Result, Tensor};
 
 use crate::chat::Tokenizer;
-#[allow(unused_imports)]
 use crate::get_loss_mask;
 
 /// Chat data loader backed by a pretokenized JSON file (`Vec<Vec<u32>>`).
@@ -27,26 +23,18 @@ use crate::get_loss_mask;
 /// Iterating via `loader.iter()` or `for batch in &loader` always starts fresh at batch `0`.
 #[derive(Debug, Clone)]
 pub struct DataLoaderChat {
-    #[allow(dead_code)]
     chats: Vec<Vec<u32>>,
-    #[allow(dead_code)]
-    masks: Vec<Vec<bool>>,
-    #[allow(dead_code)]
+    masks: Vec<Vec<u8>>,
     seq_len: usize,
-    #[allow(dead_code)]
     batch_size: usize,
-    #[allow(dead_code)]
     device: Device,
-    #[allow(dead_code)]
     num_batches: usize,
 }
 
 /// Iterator over `(x, y, mask)` minibatches yielded by [`DataLoaderChat::iter`].
 #[derive(Debug)]
 pub struct DataLoaderChatIter<'a> {
-    #[allow(dead_code)]
     loader: &'a DataLoaderChat,
-    #[allow(dead_code)]
     current_batch: usize,
 }
 
@@ -56,8 +44,6 @@ impl DataLoaderChat {
     ///
     /// # Requirements
     /// - Return an error if `seq_len == 0` or `batch_size == 0`, or if `filename` cannot be parsed.
-    /// - Compute `num_batches = chats.len() / batch_size` (dropping any incomplete trailing batch).
-    #[allow(unused_variables)]
     pub fn new<P: AsRef<Path>, T: Tokenizer>(
         filename: P,
         seq_len: usize,
@@ -65,9 +51,37 @@ impl DataLoaderChat {
         tokenizer: &T,
         device: Device,
     ) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        if seq_len == 0 || batch_size == 0 {
+            bail!("DataLoaderChat::new");
+        }
+        let f = File::open(filename)?;
+        let r = BufReader::new(f);
+        let mut chats: Vec<Vec<u32>> = serde_json::from_reader(r).map_err(Error::msg)?;
+        // Both masks and chats are [num_chats x seq_len+1] even though its not strictly necessary
+        // for mask, so that masking and tensor construction is consistent
+        let masks: Vec<Vec<u8>> = chats
+            .iter()
+            // calculate mask before padding chats for safety r.e. terminating
+            // a mask while inside ASSISTANT tags
+            .map(|chat| get_loss_mask(chat, tokenizer))
+            .map(|mut mask| {
+                mask.resize(seq_len + 1, false);
+                mask.into_iter().map(|b| b as u8).collect()
+            })
+            .collect();
+        for chat in chats.iter_mut() {
+            chat.resize(seq_len + 1, 0);
+        }
+
+        let num_batches = chats.len() / batch_size;
+        Ok(Self {
+            chats,
+            masks,
+            seq_len,
+            batch_size,
+            device,
+            num_batches,
+        })
     }
 
     /// Number of complete minibatches in this dataset.
@@ -82,9 +96,35 @@ impl DataLoaderChat {
 
     /// Create a fresh iterator starting at batch `0`.
     pub fn iter(&self) -> DataLoaderChatIter<'_> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        DataLoaderChatIter {
+            loader: self,
+            current_batch: 0,
+        }
+    }
+    fn get_batch(&self, current_batch: usize) -> Result<(Tensor, Tensor, Tensor)> {
+        let shape = (self.batch_size, self.seq_len);
+        let size = shape.0 * shape.1;
+        let row_start = current_batch * self.batch_size;
+        let row_end = row_start + self.batch_size;
+        let device = &self.device;
+
+        let mut x_vec = Vec::with_capacity(size);
+        let mut y_vec = Vec::with_capacity(size);
+        let chat_rows = &self.chats[row_start..row_end];
+        for chat in chat_rows {
+            x_vec.extend_from_slice(&chat[0..self.seq_len]);
+            y_vec.extend_from_slice(&chat[1..self.seq_len + 1]);
+        }
+        let x = Tensor::from_vec(x_vec, shape, device)?;
+        let y = Tensor::from_vec(y_vec, shape, device)?;
+
+        let mut mask_vec = Vec::with_capacity(size);
+        let mask_rows = &self.masks[row_start..row_end];
+        for mask in mask_rows {
+            mask_vec.extend_from_slice(&mask[1..self.seq_len + 1]);
+        }
+        let masks = Tensor::from_vec(mask_vec, shape, device)?;
+        Ok((x, y, masks))
     }
 }
 
@@ -93,11 +133,20 @@ impl<'a> Iterator for DataLoaderChatIter<'a> {
 
     /// Build and return the next `(x, y, mask)` minibatch of shape `[batch_size, seq_len]`.
     fn next(&mut self) -> Option<Self::Item> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        if self.current_batch >= self.loader.num_batches {
+            return None;
+        }
+        let batch = self.loader.get_batch(self.current_batch);
+        self.current_batch += 1;
+        Some(batch)
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let rem = self.loader.num_batches - self.current_batch;
+        (rem, Some(rem))
     }
 }
+
+impl<'a> ExactSizeIterator for DataLoaderChatIter<'a> {}
 
 /// Provided `IntoIterator` impl (do not modify): enables `for batch in &loader`.
 impl<'a> IntoIterator for &'a DataLoaderChat {

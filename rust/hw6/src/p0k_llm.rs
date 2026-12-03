@@ -12,8 +12,8 @@ use candle_core::{DType, Device, Error, Result, Tensor, Var};
 
 #[allow(unused_imports)]
 use crate::{
-    CausalLM, Embedding, Linear, MLP, MultiHeadAttentionKVCache, TransformerBlock,
-    load_checkpoint_tensors, rms_norm,
+    load_checkpoint_tensors, rms_norm, CausalLM, Embedding, Linear, MultiHeadAttentionKVCache,
+    TransformerBlock, MLP,
 };
 
 /// Complete decoder-only Transformer language model used for SFT chat tuning and DPO.
@@ -29,8 +29,7 @@ pub struct LLM {
 }
 
 impl LLM {
-    /// Initialize the `LLM` model (copy your HW5 implementation).
-    #[allow(unused_variables)]
+    /// Initialize the `LLM` model.
     pub fn new(
         num_tokens: usize,
         dim: usize,
@@ -40,33 +39,77 @@ impl LLM {
         num_layers: usize,
         device: &Device,
     ) -> Result<Self> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        let mut layers = Vec::with_capacity(num_layers);
+        for _ in 0..num_layers {
+            layers.push(TransformerBlock::new(
+                dim,
+                n_heads,
+                ffn_dim,
+                max_seq_len,
+                device,
+            )?);
+        }
+        let mask = {
+            let lower_tri = Tensor::tril2(max_seq_len, DType::U8, device)?;
+            let mask_shape = (max_seq_len, max_seq_len);
+            let zeros = Tensor::new(0.0_f32, device)?.broadcast_as(mask_shape)?;
+            let neg_inf = Tensor::new(f32::NEG_INFINITY, device)?.broadcast_as(mask_shape)?;
+            lower_tri.where_cond(&zeros, &neg_inf)?
+        };
+        Ok(Self {
+            embedding: Embedding::new(num_tokens, dim, device)?,
+            pos_embeddings: Var::randn(0.0_f32, 1.0_f32, (max_seq_len, dim), device)?,
+            layers,
+            output: Linear::new(dim, num_tokens, device)?,
+            mask,
+        })
     }
 
     /// Run the forward pass over `tokens` (`[batch, seq_len]`, `DType::U32`).
     ///
-    /// Returns logits of shape `[batch, seq_len, num_tokens]` (copy your HW5 implementation).
-    #[allow(unused_variables)]
+    /// Returns logits of shape `[batch, seq_len, num_tokens]`.
     pub fn forward(
         &mut self,
         tokens: &Tensor,
         seq_pos: usize,
         use_kv_cache: bool,
     ) -> Result<Tensor> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        let (_batch, seq_len) = tokens.dims2()?;
+        let mut z = self
+            .embedding
+            .forward(tokens)?
+            .broadcast_add(&self.pos_embeddings.narrow(0, seq_pos, seq_len)?)?;
+        let mask = if seq_len == 1 {
+            None
+        } else {
+            let row_start = if use_kv_cache { seq_pos } else { 0 };
+            Some(
+                self.mask
+                    .narrow(0, row_start, seq_len)?
+                    .narrow(1, 0, row_start + seq_len)?
+                    .contiguous()?,
+            )
+        };
+        for layer in &mut self.layers {
+            z = layer.forward(&z, mask.as_ref(), seq_pos, use_kv_cache)?;
+        }
+        self.output.forward(&rms_norm(&z, 1e-5)?)
     }
 
-    /// Return all trainable parameters owned by the model (copy your HW5 implementation).
+    /// Return all trainable parameters owned by the model.
     pub fn parameters(&self) -> Vec<Var> {
-        // BEGIN YOUR CODE
-        todo!()
-        // END YOUR CODE
+        let mut params = Vec::new();
+        params.extend(self.embedding.parameters());
+        params.push(self.pos_embeddings.clone());
+        for layer in &self.layers {
+            params.extend(layer.parameters());
+        }
+        params.extend(self.output.parameters());
+        params
     }
+}
 
+impl LLM {
     /// Provided method (do not modify): load weights from either a PyTorch `.pth` checkpoint
     /// (`candle_core::pickle::read_all`) or a `.safetensors` checkpoint
     /// (`candle_core::safetensors::load`), using the Llama-like key layout from `hw6.py`.

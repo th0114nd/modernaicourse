@@ -18,9 +18,12 @@ use crate::chat::Message;
 /// - In general, for a role string `r`, format `<{R}>{content}</{R}>` where `R = r.to_uppercase()`.
 /// - Preserve all characters inside `content` (including newlines, tabs, or empty strings)
 ///   and insert no extra separators between adjacent messages.
-#[allow(unused_variables)]
 pub fn convert_to_chat_format(messages: &[Message]) -> String {
-    // BEGIN YOUR CODE
-    todo!()
-    // END YOUR CODE
+    messages
+        .iter()
+        .map(|msg| {
+            let role = msg.role.to_uppercase();
+            format!("<{role}>{}</{role}>", msg.content)
+        })
+        .collect()
 }
